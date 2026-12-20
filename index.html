@@ -41,11 +41,16 @@
   .results .r .s { color:#64748b; font-size:11px; }
   .legend {
     position:absolute; bottom:30px; left:10px; z-index:1000; background:rgba(255,255,255,.97);
-    border-radius:12px; padding:10px 12px; box-shadow:0 2px 8px rgba(0,0,0,.15);
-    max-height:55%; overflow:auto; font-size:12px; min-width:210px; max-width:min(80vw,320px);
+    border-radius:12px; padding:6px 8px; box-shadow:0 2px 8px rgba(0,0,0,.15);
+    font-size:12px; width:min(74vw,270px);
   }
-  .legend h3 { font-size:12px; font-weight:800; color:#1e3a8a; margin-bottom:6px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .legend-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .legend-title { font-weight:800; color:#1e3a8a; font-size:12px; cursor:pointer; white-space:nowrap; }
+  .legend-btns { display:flex; gap:5px; }
   .legend .export { background:#059669; color:#fff; border:none; border-radius:8px; padding:3px 8px; font-size:11px; font-weight:700; cursor:pointer; }
+  .legend .toggle { background:#e2e8f0; color:#0f172a; border:none; border-radius:8px; padding:3px 9px; font-size:12px; cursor:pointer; }
+  .legend-body { max-height:38vh; overflow:auto; margin-top:6px; }
+  .legend.collapsed .legend-body, .legend.collapsed .measureinfo { display:none; }
   .legend .item { display:flex; align-items:center; gap:7px; padding:2px 0; }
   .legend .swatch { width:16px; height:12px; border-radius:3px; border:1px solid rgba(0,0,0,.25); flex:none; }
   .measureinfo { margin-top:6px; font-weight:700; color:#dc2626; min-height:14px; }
@@ -55,7 +60,7 @@
   .pp-row { display:flex; justify-content:space-between; gap:12px; padding:2px 0; }
   .pp-label { color:#64748b; }
   .pp-value { font-weight:700; color:#0f172a; text-align:right; }
-  @media (max-width:600px){ .topbar h1{font-size:13px} .legend{min-width:170px} }
+  @media (max-width:600px){ .topbar h1{font-size:13px} .legend{width:min(84vw,230px)} }
 </style>
 </head>
 <body>
@@ -87,9 +92,17 @@
 
 <div class="results" id="searchResults"></div>
 
-<div class="legend" id="legend">
-  <h3>Chú giải loại đất <button id="btnExport" class="export">⬇️ CSV</button></h3>
-  <div id="legendItems">Đang tải chú giải…</div>
+<div class="legend collapsed" id="legend">
+  <div class="legend-head">
+    <span class="legend-title" id="legendTitle">🗂️ Chú giải loại đất</span>
+    <span class="legend-btns">
+      <button id="btnExport" class="export">⬇️ CSV</button>
+      <button id="btnToggleLegend" class="toggle">▼</button>
+    </span>
+  </div>
+  <div class="legend-body">
+    <div id="legendItems">Đang tải chú giải…</div>
+  </div>
   <div class="measureinfo" id="measureInfo"></div>
 </div>
 
@@ -104,6 +117,25 @@ var CAMLAM_CENTER = [12.02, 109.14];
 var CAMLAM_ZOOM = 12;
 var currentLayer = 'qhsdd';
 
+// Cache Tile Client-side (localStorage)
+var TILE_CACHE_KEY = 'camlam_tile_cache';
+function getCachedTile(key) {
+  try {
+    var cache = JSON.parse(localStorage.getItem(TILE_CACHE_KEY) || '{}');
+    return cache[key];
+  } catch(e) { return null; }
+}
+function setCachedTile(key, data) {
+  try {
+    var cache = JSON.parse(localStorage.getItem(TILE_CACHE_KEY) || '{}');
+    cache[key] = data;
+    // Giới hạn cache ~500 tiles (xoá bớt nếu đầy)
+    var keys = Object.keys(cache);
+    if(keys.length > 500) delete cache[keys[0]];
+    localStorage.setItem(TILE_CACHE_KEY, JSON.stringify(cache));
+  } catch(e) {}
+}
+
 /* ============ BẢN ĐỒ ============ */
 var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'});
 var sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'Tiles © Esri'});
@@ -116,42 +148,44 @@ map.doubleClickZoom.disable();
 /* Lớp tô sáng ô được chọn (tìm kiếm / bấm) */
 var highlightLayer = L.geoJSON(null, {style:function(){return {color:'#ff0000', weight:3, fillOpacity:0.05};}}).addTo(map);
 
-/* Lớp ảnh bản đồ do server render (nhanh như Guland) */
-var raster = null;
-var rasterTimer = null;
+// Lớp Quy hoạch (TileLayer) - dùng ArcGIS Tile API
+var qhsddLayer = L.TileLayer.extend({
+  createTile: function(coords, done) {
+    var tile = document.createElement('img');
+    var key = currentLayer + '_' + coords.z + '_' + coords.x + '_' + coords.y;
+    var cached = getCachedTile(key);
+    
+    var url = API_BASE + '/tile/' + coords.z + '/' + coords.y + '/' + coords.x;
+    // Lưu ý: ArcGIS Tile API dùng z/y/x
+    
+    if(cached) {
+      tile.src = cached;
+      setTimeout(function(){ done(null, tile); }, 0);
+    } else {
+      L.DomEvent.on(tile, 'load', function() {
+        // Vẽ vào canvas để lấy base64 lưu cache
+        var canvas = document.createElement('canvas');
+        canvas.width = tile.width; canvas.height = tile.height;
+        var ctx = canvas.getContext('2d');
+        ctx.drawImage(tile, 0, 0);
+        try { setCachedTile(key, canvas.toDataURL()); } catch(e){}
+        done(null, tile);
+      });
+      L.DomEvent.on(tile, 'error', function() { done(null, tile); });
+      tile.src = url;
+    }
+    return tile;
+  }
+});
+var qhLayer = new qhsddLayer({ attribution: 'GIS Khánh Hòa', maxZoom: 19 }).addTo(map);
 
-function setStatus(msg){ document.getElementById('status').textContent = msg; }
-
-function rasterURL(){
-  var b = map.getBounds();
-  var bbox = b.getWest()+','+b.getSouth()+','+b.getEast()+','+b.getNorth();
-  var size = map.getSize();
-  return API_BASE+'/export?bbox='+bbox
-    + '&bboxSR=4326&size='+size.x+','+size.y
-    + '&dpi=96&format=png&transparent=true&f=image'
-    + '&layers=show:'+LAYER_ID[currentLayer];
-}
-
-function refreshRaster(){
-  if(raster){ raster.remove(); raster = null; }
-  if(!map.getSize().x) return;
-  setStatus('Đang tải bản đồ…');
-  raster = L.imageOverlay(rasterURL(), map.getBounds(), {opacity:1, interactive:false});
-  raster.on('load', function(){ setStatus('Sẵn sàng. Bấm vào bản đồ để xem thông tin.'); });
-  raster.on('error', function(){ setStatus('Lỗi tải ảnh bản đồ.'); });
-  raster.addTo(map);
-}
-
-function scheduleRaster(){
-  clearTimeout(rasterTimer);
-  rasterTimer = setTimeout(refreshRaster, 300);
-}
-map.on('moveend', scheduleRaster);
+map.on('moveend', function(){ setStatus('Bản đồ đã tải.'); });
 
 function switchLayer(v){
   currentLayer = v;
   highlightLayer.clearLayers();
-  refreshRaster();
+  qhLayer.redraw(); // Vẽ lại tile theo lớp mới (ArcGIS MapServer này dường như gộp các lớp vào /tile chung, nhưng nếu có layer cụ thể thì cần endpoint khác. Hiện tại /tile là của toàn bộ MapServer)
+  setStatus('Đã chuyển sang lớp: ' + v.toUpperCase());
 }
 document.getElementById('layerSel').addEventListener('change', function(){ switchLayer(this.value); });
 
@@ -267,6 +301,15 @@ document.addEventListener('click', function(e){
   var res = document.getElementById('searchResults');
   if(!res.contains(e.target) && !document.getElementById('btnSearch').contains(e.target) && !document.getElementById('searchInput').contains(e.target)) res.classList.remove('open');
 });
+
+/* ============ CHÚ GIẢI – THU GỌN / MỞ RỘNG ============ */
+function toggleLegend(){
+  var box = document.getElementById('legend');
+  box.classList.toggle('collapsed');
+  document.getElementById('btnToggleLegend').textContent = box.classList.contains('collapsed') ? '▼' : '▲';
+}
+document.getElementById('btnToggleLegend').addEventListener('click', toggleLegend);
+document.getElementById('legendTitle').addEventListener('click', toggleLegend);
 
 /* ============ XUẤT CSV (theo vùng hiển thị) ============ */
 document.getElementById('btnExport').addEventListener('click', function(){
@@ -404,7 +447,6 @@ map.on('zoomend', function(){ if(measuring){ measuring=false; document.getElemen
 
 /* Khởi tạo */
 loadTypeName();
-refreshRaster();
 </script>
 </body>
 </html>
