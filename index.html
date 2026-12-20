@@ -60,7 +60,14 @@
   .pp-row { display:flex; justify-content:space-between; gap:12px; padding:2px 0; }
   .pp-label { color:#64748b; }
   .pp-value { font-weight:700; color:#0f172a; text-align:right; }
-  @media (max-width:600px){ .topbar h1{font-size:13px} .legend{width:min(84vw,220px)} }
+  .fadectl {
+    position:absolute; bottom:30px; right:10px; z-index:1000;
+    background:rgba(255,255,255,.97); border-radius:12px; padding:6px 10px;
+    box-shadow:0 2px 8px rgba(0,0,0,.15); font-size:11px; min-width:150px;
+  }
+  .fadectl .lbl { display:flex; align-items:center; justify-content:space-between; gap:8px; font-weight:700; color:#0f172a; margin-bottom:2px; }
+  .fadectl input[type=range] { width:130px; accent-color:#1e3a8a; }
+  @media (max-width:600px){ .topbar h1{font-size:13px} .legend{width:min(84vw,220px)} .fadectl{bottom:40px; right:8px; min-width:120px} .fadectl input[type=range]{width:100px} }
 </style>
 </head>
 <body>
@@ -81,6 +88,7 @@
     </select>
     <button id="btnLocate" class="secondary">📍 Vị trí của tôi</button>
     <button id="btnMeasure" class="secondary">📏 Đo</button>
+    <button id="btnParcels" class="secondary">🧩 Thửa đất</button>
     <button id="btnReset">⤢ Về toàn huyện</button>
   </div>
   <div class="searchrow">
@@ -107,6 +115,11 @@
 </div>
 
 <div class="credits">Dữ liệu: <a href="https://gis.khanhhoa.gov.vn" target="_blank" rel="noopener">gis.khanhhoa.gov.vn</a> · Bản đồ nền: OSM / Esri</div>
+
+<div class="fadectl">
+  <div class="lbl"><span>Độ mờ quy hoạch</span><span id="fadeVal">70%</span></div>
+  <input type="range" id="fadeInput" min="5" max="100" value="70">
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -149,7 +162,7 @@ function refreshRaster(){
   if(raster){ raster.remove(); raster = null; }
   if(!map.getSize().x) return;
   setStatus('Đang tải bản đồ…');
-  raster = L.imageOverlay(rasterURL(), map.getBounds(), {opacity:1, interactive:false});
+  raster = L.imageOverlay(rasterURL(), map.getBounds(), {opacity:fadeVal, interactive:false});
   raster.on('load', function(){ setStatus('Sẵn sàng. Bấm vào bản đồ để xem thông tin.'); });
   raster.on('error', function(){ setStatus('Lỗi tải ảnh bản đồ.'); });
   raster.addTo(map);
@@ -160,6 +173,58 @@ function scheduleRaster(){
   rasterTimer = setTimeout(refreshRaster, 300);
 }
 map.on('moveend', scheduleRaster);
+
+/* ============ ĐỘ MỜ (thanh kéo) + LỚP THỬA ĐẤT ============ */
+var fadeVal = 0.70;
+var DIA_BASE = "https://gis.khanhhoa.gov.vn/arcgis/rest/services/Base/DiaChinh/MapServer";
+var parcelsOn = false;
+var parcelsTimer = null;
+var parcelsLayer = L.geoJSON(null, {
+  style: function(){ return {color:'#333333', weight:0.6, fillColor:'#000000', fillOpacity:0, dashArray:'2 2'}; },
+  interactive: false
+}).addTo(map);
+
+function applyFade(){
+  fadeVal = (+document.getElementById('fadeInput').value)/100;
+  document.getElementById('fadeVal').textContent = Math.round(fadeVal*100)+'%';
+  if(raster) raster.setOpacity(fadeVal);
+  parcelsLayer.setStyle({opacity: fadeVal});
+}
+document.getElementById('fadeInput').addEventListener('input', applyFade);
+
+function loadParcels(){
+  var b = map.getBounds();
+  var env = b.getWest()+','+b.getSouth()+','+b.getEast()+','+b.getNorth();
+  var page = 1000, all = [], offset = 0;
+  (function next(){
+    fetch(DIA_BASE+'/8/query?where=1%3D1'
+      + '&geometry='+encodeURIComponent(env)
+      + '&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326'
+      + '&spatialRel=esriSpatialRelIntersects'
+      + '&outFields=OBJECTID&returnGeometry=true&f=geojson'
+      + '&resultRecordCount='+page+'&resultOffset='+offset)
+      .then(function(r){ return r.json(); }).then(function(j){
+        var fs = j.features||[];
+        all = all.concat(fs);
+        if(fs.length>=page){ offset+=page; next(); return; }
+        parcelsLayer.clearLayers();
+        if(all.length) parcelsLayer.addData({type:'FeatureCollection', features:all});
+        if(parcelsOn) setStatus('Thửa đất: '+all.length.toLocaleString('vi-VN')+' thửa.');
+      }).catch(function(){});
+  })();
+}
+function scheduleParcels(){
+  if(!parcelsOn) return;
+  clearTimeout(parcelsTimer);
+  parcelsTimer = setTimeout(loadParcels, 300);
+}
+map.on('moveend', scheduleParcels);
+
+document.getElementById('btnParcels').addEventListener('click', function(){
+  parcelsOn = !parcelsOn;
+  this.classList.toggle('active', parcelsOn);
+  if(parcelsOn){ loadParcels(); } else { parcelsLayer.clearLayers(); }
+});
 
 function switchLayer(v){
   currentLayer = v;
