@@ -145,36 +145,161 @@ map.doubleClickZoom.disable();
 /* Lớp tô sáng ô được chọn (tìm kiếm / bấm) */
 var highlightLayer = L.geoJSON(null, {style:function(){return {color:'#ff0000', weight:3, fillOpacity:0.05};}}).addTo(map);
 
-// Lớp Quy hoạch (TileLayer) - dùng ArcGIS Tile API
-var qhsddLayer = L.TileLayer.extend({
-  createTile: function(coords, done) {
-    var tile = document.createElement('img');
-    var key = currentLayer + '_' + coords.z + '_' + coords.x + '_' + coords.y;
-    var cached = getCachedTile(key);
-    
-    var url = API_BASE + '/tile/' + coords.z + '/' + coords.y + '/' + coords.x;
-    // Lưu ý: ArcGIS Tile API dùng z/y/x
-    
-    if(cached) {
-      tile.src = cached;
-      setTimeout(function(){ done(null, tile); }, 0);
-    } else {
-      L.DomEvent.on(tile, 'load', function() {
-        // Vẽ vào canvas để lấy base64 lưu cache
-        var canvas = document.createElement('canvas');
-        canvas.width = tile.width; canvas.height = tile.height;
-        var ctx = canvas.getContext('2d');
-        ctx.drawImage(tile, 0, 0);
-        try { setCachedTile(key, canvas.toDataURL()); } catch(e){}
-        done(null, tile);
-      });
-      L.DomEvent.on(tile, 'error', function() { done(null, tile); });
-      tile.src = url;
+/* ============ HỆ TỌA ĐỘ VN2000 (múi 3, Khánh Hòa) ============ */
+var VN2000 = {
+  a: 6378137,
+  f: 1/298.257223563,
+  k0: 0.9999,
+  lon0: 108.25 * Math.PI/180,
+  fe: 500000
+};
+VN2000.e2 = VN2000.f * (2 - VN2000.f);
+
+// WGS84 (lat, lng) -> VN2000 (E, N) [múi 3 Transverse Mercator]
+function vnFwd(lat, lng){
+  var a=VN2000.a, e2=VN2000.e2, k0=VN2000.k0, lon0=VN2000.lon0, fe=VN2000.fe;
+  var phi = lat*Math.PI/180, lam = lng*Math.PI/180;
+  var sp = Math.sin(phi);
+  var Nf = a/Math.sqrt(1 - e2*sp*sp);
+  var T = Math.tan(phi); T = T*T;
+  var C = e2/(1-e2) * Math.cos(phi)*Math.cos(phi);
+  var A = (lam - lon0)*Math.cos(phi);
+  var M = a*((1 - e2/4 - 3*e2*e2/64 - 5*e2*e2*e2/256)*phi
+       - (3*e2/8 + 3*e2*e2/32 + 45*e2*e2*e2/1024)*Math.sin(2*phi)
+       + (15*e2*e2/256 + 45*e2*e2*e2/1024)*Math.sin(4*phi)
+       - (35*e2*e2*e2/3072)*Math.sin(6*phi));
+  var x = k0*Nf*(A + (1-T+C)*A*A*A/6 + (5-18*T+T*T+72*C-58*e2)*Math.pow(A,5)/120) + fe;
+  var y = k0*(M + Nf*Math.tan(phi)*(A*A/2 + (5-T+9*C+4*C*C)*Math.pow(A,4)/24
+       + (61-58*T+T*T+600*C-330*e2)*Math.pow(A,6)/720));
+  return {E: x, N: y};
+}
+
+// VN2000 (E, N) -> WGS84 (lat, lng)
+function vnInv(E, N){
+  var a=VN2000.a, e2=VN2000.e2, k0=VN2000.k0, lon0=VN2000.lon0, fe=VN2000.fe;
+  var x = E - fe, y = N;
+  var M = y/k0;
+  var e1 = (1 - Math.sqrt(1-e2))/(1 + Math.sqrt(1-e2));
+  var mu = M/(a*(1 - e2/4 - 3*e2*e2/64 - 5*e2*e2*e2/256));
+  var p1 = mu + (3*e1/2 - 27*e1*e1*e1/32)*Math.sin(2*mu)
+         + (21*e1*e1/16 - 55*Math.pow(e1,4)/32)*Math.sin(4*mu)
+         + (151*e1*e1*e1/96)*Math.sin(6*mu)
+         + (1097*Math.pow(e1,4)/512)*Math.sin(8*mu);
+  var C1 = e2/(1-e2) * Math.cos(p1)*Math.cos(p1);
+  var T1 = Math.tan(p1)*Math.tan(p1);
+  var sp = Math.sin(p1);
+  var N1 = a/Math.sqrt(1 - e2*sp*sp);
+  var R1 = a*(1-e2)/Math.pow(1 - e2*sp*sp, 1.5);
+  var D = x/(N1*k0);
+  var lat = p1 - (N1*Math.tan(p1)/R1)*(D*D/2
+             - (5+3*T1+10*C1-4*C1*C1-9*e2)*Math.pow(D,4)/24
+             + (61+90*T1+298*C1+45*T1*T1-252*e2-3*C1*C1)*Math.pow(D,6)/720);
+  var lng = lon0 + (D - (1+2*T1+C1)*Math.pow(D,3)/6
+             + (5-2*C1+28*T1-3*C1*C1+8*e2+24*T1*T1)*Math.pow(D,5)/120)/Math.cos(p1);
+  return {lat: lat*180/Math.PI, lng: lng*180/Math.PI};
+}
+
+/* ============ LƯỚI TILE VN2000 CỦA MÁY CHỦ ============ */
+var TM_ORIGIN_X = -5122600;
+var TM_ORIGIN_Y = 10001100;
+var TM_RES = [
+  66.1459656252646, 33.0729828126323, 16.933367200067735, 8.466683600033868,
+  4.233341800016934, 2.116670900008467, 1.0583354500042335, 0.5291677250021167,
+  0.26458386250105836, 0.13229193125052918, 0.06614596562526459, 0.033072982812632296
+];
+
+// Chọn cấp (level) của server gần với scale hiển thị của Leaflet nhất
+function levelForZoom(z){
+  var lat = map.getCenter().lat;
+  var r = 156543.03392 * Math.cos(lat*Math.PI/180) / Math.pow(2, z);
+  var best = 0, bl = 1e18;
+  for(var i=0;i<TM_RES.length;i++){
+    var d = Math.abs(Math.log(TM_RES[i]/r));
+    if(d < bl){ bl = d; best = i; }
+  }
+  return best;
+}
+
+// Diện tích địa lý (N= lat/lng) của một tile (level,row,col) theo lưới VN2000
+function vnFootprint(level, row, col){
+  var res = TM_RES[level]*256;
+  var E0 = TM_ORIGIN_X + col*res;
+  var E1 = E0 + res;
+  var Ntop = TM_ORIGIN_Y - row*res;
+  var Nbot = Ntop - res;
+  var nw = vnInv(E0, Ntop);   // bắc-tây
+  var se = vnInv(E1, Nbot);   // nam-đông
+  return {nlat:nw.lat, wlng:nw.lng, slat:se.lat, elng:se.lng};
+}
+
+/* ============ LỚP QUY HOẠCH (VN2000) - GIỮ KIỂU GULAND ============ */
+var qhLayer = L.Layer.extend({
+  onAdd: function(){
+    this._container = L.DomUtil.create('div', 'qh-layer');
+    this._container.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none;';
+    this._map.getPanes().overlayPane.appendChild(this._container);
+    this._imgs = {};
+    map.on('moveend zoomend', this.redraw, this);
+    this.redraw();
+  },
+  onRemove: function(){
+    map.off('moveend zoomend', this.redraw, this);
+    if(this._container && this._container.parentNode) this._container.parentNode.removeChild(this._container);
+  },
+  redraw: function(){
+    var self = this, m = self._map;
+    var level = levelForZoom(m.getZoom());
+    var b = m.getBounds();
+    var nw = vnFwd(b.getNorth(), b.getWest());
+    var se = vnFwd(b.getSouth(), b.getEast());
+    var res = TM_RES[level]*256;
+    var c0 = Math.floor((Math.min(nw.E, se.E) - TM_ORIGIN_X)/res);
+    var c1 = Math.floor((Math.max(nw.E, se.E) - TM_ORIGIN_X)/res);
+    var r0 = Math.floor((TM_ORIGIN_Y - Math.max(nw.N, se.N))/res);
+    var r1 = Math.floor((TM_ORIGIN_Y - Math.min(nw.N, se.N))/res);
+    var want = {};
+    for(var r=r0; r<=r1; r++) for(var c=c0; c<=c1; c++){
+      var key = level + '/' + r + '/' + c;
+      want[key] = true;
+      if(!self._imgs[key]) self.loadTile(level, r, c, key);
     }
-    return tile;
+    for(var k in self._imgs){ if(!want[k]){ self._imgs[k].remove(); delete self._imgs[k]; } }
+  },
+  loadTile: function(level, row, col, key){
+    var self = this, m = self._map;
+    var cached = getCachedTile(key);
+    var img = L.DomUtil.create('img');
+    img.style.position = 'absolute';
+    self._container.appendChild(img);
+    self._imgs[key] = img;
+    var place = function(){
+      var fp = vnFootprint(level, row, col);
+      var pNW = m.latLngToLayerPoint([fp.nlat, fp.wlng]);
+      var pSE = m.latLngToLayerPoint([fp.slat, fp.elng]);
+      img.style.left = pNW.x + 'px';
+      img.style.top = pNW.y + 'px';
+      img.style.width = Math.max(1, pSE.x - pNW.x) + 'px';
+      img.style.height = Math.max(1, pSE.y - pNW.y) + 'px';
+    };
+    place();
+    if(cached){
+      img.src = cached;
+      return;
+    }
+    var url = API_BASE + '/tile/' + level + '/' + row + '/' + col;
+    img.onload = function(){
+      try{
+        var canvas = document.createElement('canvas');
+        canvas.width = img.width; canvas.height = img.height;
+        var ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        setCachedTile(key, canvas.toDataURL());
+      }catch(e){}
+    };
+    img.src = url;
   }
 });
-var qhLayer = new qhsddLayer({ attribution: 'GIS Khánh Hòa', maxZoom: 19 }).addTo(map);
+qhLayer.addTo(map);
 
 map.on('moveend', function(){ setStatus('Bản đồ đã tải.'); });
 
