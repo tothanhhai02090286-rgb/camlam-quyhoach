@@ -8,10 +8,10 @@
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
   html,body { height:100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
-  #map { position:absolute; inset:0; }
+  #map { position:absolute; inset:0; background:#dbeafe; }
   .topbar {
     position:absolute; top:10px; left:10px; right:10px; z-index:1000;
-    background:rgba(255,255,255,.96); border-radius:14px; padding:10px 14px;
+    background:rgba(255,255,255,.97); border-radius:14px; padding:10px 14px;
     box-shadow:0 2px 10px rgba(0,0,0,.18);
   }
   .topbar h1 { font-size:15px; font-weight:800; color:#1e3a8a; line-height:1.25; }
@@ -25,22 +25,42 @@
     font-size:12px; font-weight:700; cursor:pointer;
   }
   .topbar button.secondary { background:#e2e8f0; color:#0f172a; }
+  .topbar button.active { background:#dc2626; }
+  .searchrow { display:flex; gap:6px; margin-top:6px; }
+  .searchrow input { flex:1; }
   .status { font-size:11px; color:#16a34a; margin-top:6px; min-height:14px; }
-  .legend {
-    position:absolute; bottom:30px; left:10px; z-index:1000; background:rgba(255,255,255,.96);
-    border-radius:12px; padding:10px 12px; box-shadow:0 2px 8px rgba(0,0,0,.15);
-    max-height:55%; overflow:auto; font-size:12px; min-width:190px;
+  .results {
+    position:absolute; top:150px; left:10px; right:10px; z-index:1100;
+    background:#fff; border-radius:10px; box-shadow:0 4px 14px rgba(0,0,0,.2);
+    max-height:280px; overflow:auto; display:none; font-size:12px;
   }
-  .legend h3 { font-size:12px; font-weight:800; color:#1e3a8a; margin-bottom:6px; }
-  .legend .item { display:flex; align-items:center; gap:8px; padding:2px 0; }
+  .results.open { display:block; }
+  .results .r { padding:7px 10px; border-bottom:1px solid #eef2f7; cursor:pointer; }
+  .results .r:hover { background:#f1f5f9; }
+  .results .r .t { font-weight:700; color:#1e3a8a; }
+  .results .r .s { color:#64748b; font-size:11px; }
+  .legend {
+    position:absolute; bottom:30px; left:10px; z-index:1000; background:rgba(255,255,255,.97);
+    border-radius:12px; padding:6px 8px; box-shadow:0 2px 8px rgba(0,0,0,.15);
+    font-size:12px; width:min(74vw,270px);
+  }
+  .legend-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .legend-title { font-weight:800; color:#1e3a8a; font-size:12px; cursor:pointer; white-space:nowrap; }
+  .legend-btns { display:flex; gap:5px; }
+  .legend .export { background:#059669; color:#fff; border:none; border-radius:8px; padding:3px 8px; font-size:11px; font-weight:700; cursor:pointer; }
+  .legend .toggle { background:#e2e8f0; color:#0f172a; border:none; border-radius:8px; padding:3px 9px; font-size:12px; cursor:pointer; }
+  .legend-body { max-height:38vh; overflow:auto; margin-top:6px; }
+  .legend.collapsed .legend-body, .legend.collapsed .measureinfo { display:none; }
+  .legend .item { display:flex; align-items:center; gap:7px; padding:2px 0; }
   .legend .swatch { width:16px; height:12px; border-radius:3px; border:1px solid rgba(0,0,0,.25); flex:none; }
+  .measureinfo { margin-top:6px; font-weight:700; color:#dc2626; min-height:14px; }
   .credits { position:absolute; bottom:6px; right:10px; z-index:1000; font-size:10px; color:#334155; background:rgba(255,255,255,.8); padding:2px 8px; border-radius:8px; }
   .leaflet-popup-content { font-size:13px; }
   .pp-title { font-weight:800; color:#1e3a8a; font-size:14px; margin-bottom:4px; }
   .pp-row { display:flex; justify-content:space-between; gap:12px; padding:2px 0; }
   .pp-label { color:#64748b; }
   .pp-value { font-weight:700; color:#0f172a; text-align:right; }
-  @media (max-width:600px){ .topbar h1{font-size:13px} .legend{min-width:160px} }
+  @media (max-width:600px){ .topbar h1{font-size:13px} .legend{width:min(84vw,230px)} }
 </style>
 </head>
 <body>
@@ -60,14 +80,30 @@
       <option value="sat">Vệ tinh</option>
     </select>
     <button id="btnLocate" class="secondary">📍 Vị trí của tôi</button>
+    <button id="btnMeasure" class="secondary">📏 Đo</button>
     <button id="btnReset">⤢ Về toàn huyện</button>
   </div>
-  <div class="status" id="status">Đang tải dữ liệu…</div>
+  <div class="searchrow">
+    <input id="searchInput" placeholder="Tìm mã thửa / loại đất…">
+    <button id="btnSearch">🔍</button>
+  </div>
+  <div class="status" id="status">Đang tải bản đồ…</div>
 </div>
 
-<div class="legend" id="legend">
-  <h3>Chú giải loại đất</h3>
-  <div id="legendItems"></div>
+<div class="results" id="searchResults"></div>
+
+<div class="legend collapsed" id="legend">
+  <div class="legend-head">
+    <span class="legend-title" id="legendTitle">🗂️ Chú giải loại đất</span>
+    <span class="legend-btns">
+      <button id="btnExport" class="export">⬇️ CSV</button>
+      <button id="btnToggleLegend" class="toggle">▼</button>
+    </span>
+  </div>
+  <div class="legend-body">
+    <div id="legendItems">Đang tải chú giải…</div>
+  </div>
+  <div class="measureinfo" id="measureInfo"></div>
 </div>
 
 <div class="credits">Dữ liệu: <a href="https://gis.khanhhoa.gov.vn" target="_blank" rel="noopener">gis.khanhhoa.gov.vn</a> · Bản đồ nền: OSM / Esri</div>
@@ -76,35 +112,80 @@
 <script>
 /* ============ CẤU HÌNH ============ */
 var API_BASE = "https://gis.khanhhoa.gov.vn/arcgis/rest/services/Portal/QHSDDCamLam/MapServer";
-var PAGE = 1000;
+var LAYER_ID = {qhsdd:2, dgt:1, duong:0};
 var CAMLAM_CENTER = [12.02, 109.14];
 var CAMLAM_ZOOM = 12;
+var currentLayer = 'qhsdd';
+
+// Cache Tile Client-side (localStorage)
+var TILE_CACHE_KEY = 'camlam_tile_cache';
+function getCachedTile(key) {
+  try {
+    var cache = JSON.parse(localStorage.getItem(TILE_CACHE_KEY) || '{}');
+    return cache[key];
+  } catch(e) { return null; }
+}
+function setCachedTile(key, data) {
+  try {
+    var cache = JSON.parse(localStorage.getItem(TILE_CACHE_KEY) || '{}');
+    cache[key] = data;
+    // Giới hạn cache ~500 tiles (xoá bớt nếu đầy)
+    var keys = Object.keys(cache);
+    if(keys.length > 500) delete cache[keys[0]];
+    localStorage.setItem(TILE_CACHE_KEY, JSON.stringify(cache));
+  } catch(e) {}
+}
 
 /* ============ BẢN ĐỒ ============ */
 var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'});
 var sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'Tiles © Esri'});
 
-var map = L.map('map', {layers:[osm], zoomControl:true})
+var map = L.map('map', {layers:[osm], zoomControl:true, preferCanvas:true})
    .setView(CAMLAM_CENTER, CAMLAM_ZOOM);
 osm.addTo(map);
+map.doubleClickZoom.disable();
 
-var qhsddLayer = L.geoJSON(null, {
-  style: featureStyle,
-  onEachFeature: function(feature, layer){
-    layer.on('click', function(){ showPopup(feature, layer); });
+/* Lớp tô sáng ô được chọn (tìm kiếm / bấm) */
+var highlightLayer = L.geoJSON(null, {style:function(){return {color:'#ff0000', weight:3, fillOpacity:0.05};}}).addTo(map);
+
+// Lớp Quy hoạch (TileLayer) - dùng ArcGIS Tile API
+var qhsddLayer = L.TileLayer.extend({
+  createTile: function(coords, done) {
+    var tile = document.createElement('img');
+    var key = currentLayer + '_' + coords.z + '_' + coords.x + '_' + coords.y;
+    var cached = getCachedTile(key);
+    
+    var url = API_BASE + '/tile/' + coords.z + '/' + coords.y + '/' + coords.x;
+    // Lưu ý: ArcGIS Tile API dùng z/y/x
+    
+    if(cached) {
+      tile.src = cached;
+      setTimeout(function(){ done(null, tile); }, 0);
+    } else {
+      L.DomEvent.on(tile, 'load', function() {
+        // Vẽ vào canvas để lấy base64 lưu cache
+        var canvas = document.createElement('canvas');
+        canvas.width = tile.width; canvas.height = tile.height;
+        var ctx = canvas.getContext('2d');
+        ctx.drawImage(tile, 0, 0);
+        try { setCachedTile(key, canvas.toDataURL()); } catch(e){}
+        done(null, tile);
+      });
+      L.DomEvent.on(tile, 'error', function() { done(null, tile); });
+      tile.src = url;
+    }
+    return tile;
   }
-}).addTo(map);
+});
+var qhLayer = new qhsddLayer({ attribution: 'GIS Khánh Hòa', maxZoom: 19 }).addTo(map);
 
-/* Lớp DGT (đất giao thông) và Đường — lớp phủ tùy chọn */
-var dgtLayer = L.geoJSON(null, {style:function(){return {color:'#e1a500', weight:0.5, fillColor:'#ffd966', fillOpacity:0.55};}});
-var duongLayer = L.geoJSON(null, {style:function(){return {color:'#dddddd', weight:2, opacity:0.9};}});
+map.on('moveend', function(){ setStatus('Bản đồ đã tải.'); });
 
 function switchLayer(v){
-  qhsddLayer.remove(); dgtLayer.remove(); duongLayer.remove();
-  if(v==='qhsdd') qhsddLayer.addTo(map);
-  if(v==='dgt') dgtLayer.addTo(map);
-  if(v==='duong') duongLayer.addTo(map);
-  reloadVisible(v);
+  currentLayer = v;
+  highlightLayer.clearLayers();
+  qhLayer.redraw(); // Vẽ lại tile theo lớp mới (ArcGIS MapServer này dường như gộp các lớp vào /tile chung, nhưng nếu có layer cụ thể thì cần endpoint khác. Hiện tại /tile là của toàn bộ MapServer)
+  setStatus('Đã chuyển sang lớp: ' + v.toUpperCase());
 }
 document.getElementById('layerSel').addEventListener('change', function(){ switchLayer(this.value); });
 
@@ -122,129 +203,250 @@ document.getElementById('btnLocate').addEventListener('click', function(){
   }, function(){ setStatus('Không lấy được vị trí.'); }, {timeout:8000});
 });
 
-/* ============ MÀU SẮC ============ */
-function colorFor(info, hom){
-  if(!info) return homColor(hom);
-  var s = info.toLowerCase();
-  var rules = [
-    [/ở/,            '#e05fd0'],  // đất ở
-    [/quốc phòng/, '#e0504c'],
-    [/an ninh/,      '#e06458'],
-    [/giao thông/,  '#f5b333'],
-    [/sông|suối|mặt nước|ao|hồ/, '#66c4e8'],
-    [/rừng/,        '#4fae57'],
-    [/lúa/,         '#e0d778'],
-    [/cây hàng năm|nương rẫy/, '#b8db6e'],
-    [/cây lâu năm/, '#a8cf5c'],
-    [/thủy sản|nuôi trồng/, '#83d3dd'],
-    [/nghĩa trang/, '#c9c9c9'],
-    [/chợ/,         '#ffc0a0'],
-    [/khoáng sản|vật liệu/, '#c9a9c9'],
-    [/chưa sử dụng/, '#c2c2c2']
-  ];
-  for(var i=0;i<rules.length;i++){ if(rules[i][0].test(s)) return rules[i][1]; }
-  return homColor(hom);
-}
-function homColor(hom){
-  if(hom==='NNP') return '#77bb66';
-  if(hom==='CSD') return '#b9b9b9';
-  return '#efb370'; // PNN
-}
-function featureStyle(f){
-  var p = f.properties||{};
-  var c = colorFor(p.Info, p.Ma_Nhom);
-  var isCSD = p.Ma_Nhom==='CSD';
-  return {
-    color:'rgba(60,60,60,0.5)', weight:0.6,
-    fillColor:c, fillOpacity: isCSD?0.35:0.7,
-    dashArray: isCSD? '3 3': null
-  };
-}
-
 /* ============ POPUP ============ */
 function fmtArea(m2){
   if(m2==null || isNaN(m2)) return '—';
   m2 = Math.round(m2);
   return m2.toLocaleString('vi-VN') + ' m² (' + (m2/10000).toLocaleString('vi-VN',{maximumFractionDigits:3}) + ' ha)';
 }
-function showPopup(f, layer){
-  var p = f.properties||{};
-  var hom = {NNP:'Nhóm đất nông nghiệp', PNN:'Nhóm đất phi nông nghiệp', CSD:'Nhóm đất chưa sử dụng'}[p.Ma_Nhom] || (p.Ma_Nhom||'—');
+function groupName(code){
+  return {NNP:'Nhóm đất nông nghiệp', PNN:'Nhóm đất phi nông nghiệp', CSD:'Nhóm đất chưa sử dụng'}[code] || (code||'—');
+}
+function popupHtml(p){
   var html = '<div class="pp-title">'+ (p.Info||'Thửa đất') +'</div>';
-  html += '<div class="pp-row"><span class="pp-label">Nhóm đất</span><span class="pp-value">'+hom+'</span></div>';
+  html += '<div class="pp-row"><span class="pp-label">Nhóm đất</span><span class="pp-value">'+ groupName(p.Ma_Nhom) +'</span></div>';
   html += '<div class="pp-row"><span class="pp-label">Loại đất</span><span class="pp-value">'+ (p.Info||'—') +'</span></div>';
   html += '<div class="pp-row"><span class="pp-label">Mã loại</span><span class="pp-value">'+ (p.Ma_Loai||'—') +'</span></div>';
   html += '<div class="pp-row"><span class="pp-label">Diện tích</span><span class="pp-value">'+ fmtArea(p.Dien_Tich) +'</span></div>';
-  layer.bindPopup(html, {maxWidth:260}).openPopup();
+  return html;
+}
+function highlightByOid(oid){
+  var u = API_BASE+'/'+LAYER_ID[currentLayer]+'/query?where=OBJECTID='+oid
+    + '&outFields=*&returnGeometry=true&outSR=4326&f=geojson';
+  fetch(u).then(function(r){ return r.json(); }).then(function(g){
+    highlightLayer.clearLayers();
+    if(g.features && g.features.length) highlightLayer.addData({type:'FeatureCollection', features:g.features});
+  }).catch(function(){});
 }
 
-/* ============ NẠP DỮ LIỆU THEO KHUNG NHÌN ============ */
-var activeLayer = 'qhsdd';
-var loadTimer = null;
-
-function setStatus(msg){ document.getElementById('status').textContent = msg; }
-
-function reloadVisible(layerName){
-  clearTimeout(loadTimer);
-  loadTimer = setTimeout(function(){ loadVisible(layerName||activeLayer); }, 350);
+/* ============ BẤM → TRUY VẤN THÔNG TIN ============ */
+function identifyAt(latlng){
+  var u = API_BASE+'/'+LAYER_ID[currentLayer]+'/query?geometry='+latlng.lng+','+latlng.lat
+    + '&geometryType=esriGeometryPoint&inSR=4326'
+    + '&spatialRel=esriSpatialRelWithin&distance=25&units=esriSRUnit_Meter'
+    + '&outFields=*&returnGeometry=false&f=pjson';
+  fetch(u).then(function(r){ return r.json(); }).then(function(j){
+    var fs = j.features||[];
+    if(!fs.length){ setStatus('Không có ô đất tại vị trí này.'); return; }
+    var p = fs[0].attributes;
+    L.popup().setLatLng(latlng).setContent(popupHtml(p)).openOn(map);
+    if(p.OBJECTID != null) highlightByOid(p.OBJECTID);
+    setStatus('Đã tìm thấy ô đất.');
+  }).catch(function(e){ setStatus('Lỗi truy vấn: '+e.message); });
 }
+map.on('click', function(e){ if(!measuring) identifyAt(e.latlng); });
 
-function loadVisible(layerName){
-  activeLayer = layerName || activeLayer;
-  var target = activeLayer==='qhsdd' ? qhsddLayer : (activeLayer==='dgt' ? dgtLayer : duongLayer);
-  var layerId = activeLayer==='qhsdd' ? 2 : (activeLayer==='dgt' ? 1 : 0);
+/* ============ TÌM KIẾM ============ */
+function doSearch(){
+  var kw = document.getElementById('searchInput').value.trim();
+  var res = document.getElementById('searchResults');
+  if(!kw){ res.classList.remove('open'); return; }
+  var esc = kw.replace(/'/g,"''");
+  var where = "UPPER(Info) LIKE UPPER('%"+esc+"%') OR UPPER(Ma_Loai) LIKE UPPER('%"+esc+"%') OR UPPER(Ma_Nhom) LIKE UPPER('%"+esc+"%')";
+  setStatus('Đang tìm kiếm…');
+  fetch(API_BASE+'/'+LAYER_ID.qhsdd+'/query?where='+encodeURIComponent(where)
+      + '&outFields=*&returnGeometry=false&f=pjson&resultRecordCount=200')
+    .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    .then(function(j){
+      var feats = j.features||[];
+      if(!feats.length){ setStatus('Không tìm thấy kết quả.'); res.classList.remove('open'); return; }
+      var html='';
+      feats.forEach(function(f,i){
+        var p = f.attributes||{};
+        html += '<div class="r" data-i="'+i+'"><div class="t">'+(p.Info||'Không tên')+'</div>'
+          + '<div class="s">Mã: '+(p.Ma_Loai||'—')+' · Nhóm: '+(p.Ma_Nhom||'—')
+          + (p.Dien_Tich!=null ? ' · '+Math.round(p.Dien_Tich).toLocaleString('vi-VN')+' m²' : '')+'</div></div>';
+      });
+      res.innerHTML = html;
+      res.classList.add('open');
+      res.querySelectorAll('.r').forEach(function(el){
+        el.addEventListener('click', function(){
+          var i = +el.getAttribute('data-i');
+          var p = feats[i].attributes||{};
+          res.classList.remove('open');
+          if(p.OBJECTID != null){
+            fetch(API_BASE+'/'+LAYER_ID.qhsdd+'/query?where=OBJECTID='+p.OBJECTID
+              + '&outFields=*&returnGeometry=true&outSR=4326&f=geojson')
+              .then(function(r){ return r.json(); }).then(function(g){
+                highlightLayer.clearLayers();
+                if(g.features && g.features.length){
+                  highlightLayer.addData({type:'FeatureCollection', features:g.features});
+                  map.flyToBounds(highlightLayer.getBounds(), {maxZoom:17});
+                  setTimeout(function(){
+                    L.popup().setLatLng(highlightLayer.getBounds().getCenter())
+                      .setContent(popupHtml(p)).openOn(map);
+                  }, 400);
+                }
+              }).catch(function(){});
+          }
+        });
+      });
+      setStatus('Tìm thấy '+feats.length+' kết quả.');
+    })
+    .catch(function(e){ setStatus('Lỗi tìm kiếm: '+e.message); res.classList.remove('open'); });
+}
+document.getElementById('btnSearch').addEventListener('click', doSearch);
+document.getElementById('searchInput').addEventListener('keydown', function(e){ if(e.key==='Enter'){ e.preventDefault(); doSearch(); }});
+document.addEventListener('click', function(e){
+  var res = document.getElementById('searchResults');
+  if(!res.contains(e.target) && !document.getElementById('btnSearch').contains(e.target) && !document.getElementById('searchInput').contains(e.target)) res.classList.remove('open');
+});
+
+/* ============ CHÚ GIẢI – THU GỌN / MỞ RỘNG ============ */
+function toggleLegend(){
+  var box = document.getElementById('legend');
+  box.classList.toggle('collapsed');
+  document.getElementById('btnToggleLegend').textContent = box.classList.contains('collapsed') ? '▼' : '▲';
+}
+document.getElementById('btnToggleLegend').addEventListener('click', toggleLegend);
+document.getElementById('legendTitle').addEventListener('click', toggleLegend);
+
+/* ============ XUẤT CSV (theo vùng hiển thị) ============ */
+document.getElementById('btnExport').addEventListener('click', function(){
   var b = map.getBounds();
-  var envelope = b.getWest()+','+b.getSouth()+','+b.getEast()+','+b.getNorth();
-  var url = API_BASE+'/'+layerId+'/query?where=1%3D1'
-    + '&geometry='+encodeURIComponent(envelope)
-    + '&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326'
+  var env = b.getWest()+','+b.getSouth()+','+b.getEast()+','+b.getNorth();
+  var u = API_BASE+'/'+LAYER_ID[currentLayer]+'/query?where=1%3D1'
+    + '&geometry='+encodeURIComponent(env)+'&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326'
     + '&spatialRel=esriSpatialRelIntersects'
-    + '&outFields=*&returnGeometry=true&f=geojson'
-    + '&resultRecordCount='+PAGE;
-  var all = [];
-  var offset = 0;
-  setStatus('Đang tải dữ liệu vùng hiển thị…');
-  (function next(){
-    fetch(url+'&resultOffset='+offset)
-      .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
-      .then(function(j){
-        var feats = (j.features||[]);
-        all = all.concat(feats);
-        if(feats.length>=PAGE){ offset += PAGE; next(); return; }
-        target.clearLayers();
-        if(!all.length){ setStatus('Không có dữ liệu trong vùng này.'); return; }
-        target.addData({type:'FeatureCollection', features:all});
-        setStatus('Hiển thị '+ all.length.toLocaleString('vi-VN') +' ô đất.');
-      })
-      .catch(function(e){ setStatus('Lỗi tải dữ liệu: '+e.message); });
-  })();
-}
+    + '&outFields=*&returnGeometry=false&f=pjson&resultRecordCount=1000';
+  var rows = [['Ma_Nhom','Ma_Loai','Loai_dat','Dien_tich_m2','Hecta']];
+  setStatus('Đang chuẩn bị xuất CSV…');
+  (function collect(offset){
+    fetch(u+'&resultOffset='+offset).then(function(r){ return r.json(); }).then(function(j){
+      var fs = j.features||[];
+      fs.forEach(function(f){
+        var p = f.attributes||{};
+        var m2 = p.Dien_Tich==null ? '' : Math.round(p.Dien_Tich);
+        var ha = p.Dien_Tich==null ? '' : (p.Dien_Tich/10000).toFixed(3);
+        rows.push([p.Ma_Nhom||'', p.Ma_Loai||'', (p.Info||'').replace(/"/g,'""'), m2, ha]);
+      });
+      if(fs.length>=1000){ collect(offset+1000); return; }
+      var csv = rows.map(function(r){ return r.map(function(c){ return '"'+c+'"'; }).join(','); }).join('\n');
+      var blob = new Blob(['\ufeff'+csv], {type:'text/csv;charset=utf-8;'});
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'camlam_quyhoach_'+new Date().toISOString().slice(0,10)+'.csv';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setStatus('Đã xuất '+rows.length+' dòng CSV.');
+    }).catch(function(e){ setStatus('Lỗi xuất CSV: '+e.message); });
+  })(0);
+});
 
-/* ============ CHÚ GIẢI ============ */
-var LEGEND = [
-  ['#e05fd0','Đất ở (đô thị / nông thôn)'],
-  ['#efb370','Đất phi nông nghiệp (đất thường)'],
-  ['#77bb66','Đất nông nghiệp'],
-  ['#4fae57','Đất rừng'],
-  ['#b8db6e','Đất trồng cây hàng năm'],
-  ['#66c4e8','Mặt nước / sông, suối'],
-  ['#f5b333','Đất giao thông'],
-  ['#e0504c','Đất quốc phòng / an ninh'],
-  ['#c9c9c9','Nghĩa trang'],
-  ['#b9b9b9','Đất chưa sử dụng']
-];
-(function(){
+/* ============ CHÚ GIẢI (màu chính thức từ server) ============ */
+var typeName = {};
+function cssColor(c){ return 'rgba('+(c[0]||0)+','+(c[1]||0)+','+(c[2]||0)+','+((c[3]==null?255:c[3])/255)+')'; }
+
+function renderLegend(items){
   var box = document.getElementById('legendItems');
   var html='';
-  LEGEND.forEach(function(it){ html += '<div class="item"><span class="swatch" style="background:'+it[0]+'"></span><span>'+it[1]+'</span></div>'; });
-  box.innerHTML = html;
-})();
+  items.forEach(function(it){ html += '<div class="item"><span class="swatch" style="background:'+it[0]+'"></span><span>'+it[1]+'</span></div>'; });
+  box.innerHTML = html || '<span style="color:#94a3b8">Không có dữ liệu chú giải.</span>';
+}
 
-map.on('moveend', function(){ reloadVisible(); });
-map.on('zoomend', function(){ reloadVisible(); });
+function buildLegend(){
+  fetch(API_BASE+'/2?f=pjson').then(function(r){ return r.json(); }).then(function(d){
+    var ren = (d.drawingInfo||{}).renderer||{};
+    var infos = ren.uniqueValueInfos||[];
+    var items = infos.map(function(info){
+      var name = typeName[info.value] || info.label || 'Khác';
+      var col = (info.symbol && info.symbol.color) ? cssColor(info.symbol.color) : '#cccccc';
+      return [col, name];
+    });
+    renderLegend(items);
+  }).catch(function(){ renderLegend([]); });
+}
 
-/* Nạp ban đầu */
-loadVisible('qhsdd');
+/* Lấy ánh xạ Loai_Dat (bị lỗi font) -> tên tiếng Việt đúng từ trường Info */
+function loadTypeName(){
+  var seen = {};
+  (function collect(offset){
+    var u = API_BASE+'/2/query?where=1%3D1&outFields=Loai_Dat,Info&returnGeometry=false&f=pjson'
+      + '&resultOffset='+offset+'&resultRecordCount=1000';
+    fetch(u).then(function(r){ return r.json(); }).then(function(j){
+      var fs = j.features||[];
+      fs.forEach(function(f){ var a=f.attributes||{}; if(a.Loai_Dat!=null && a.Info!=null) seen[a.Loai_Dat]=a.Info; });
+      if(fs.length>=1000){ collect(offset+1000); return; }
+      typeName = seen;
+      buildLegend();
+    }).catch(function(){ buildLegend(); });
+  })(0);
+}
+
+/* ============ CÔNG CỤ ĐO ============ */
+var measuring = false, measurePoints = [], measureLine = null, measureShape = null, ignoreClickUntil = 0;
+var MEASURE_DIV = document.getElementById('measureInfo');
+
+function distM(a,b){
+  var R = 6371000;
+  var dLat = (b[0]-a[0])*Math.PI/180, dLon = (b[1]-a[1])*Math.PI/180;
+  var lat1 = a[0]*Math.PI/180, lat2 = b[0]*Math.PI/180;
+  var h = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+function polyArea(points){
+  if(points.length<3) return 0;
+  var rad = function(p){ return p*Math.PI/180; };
+  var sum = 0;
+  for(var i=0;i<points.length;i++){
+    var j = (i+1)%points.length;
+    var x1 = 111320*Math.cos(rad(points[i][0]))*(points[i][1]);
+    var y1 = 110540*points[i][0];
+    var x2 = 111320*Math.cos(rad(points[j][0]))*(points[j][1]);
+    var y2 = 110540*points[j][0];
+    sum += x1*y2 - x2*y1;
+  }
+  return Math.abs(sum)/2;
+}
+function fmtM(m){ return m>=1000 ? (m/1000).toFixed(2)+' km' : Math.round(m)+' m'; }
+function clearMeasure(){
+  measurePoints = [];
+  if(measureLine){ measureLine.remove(); measureLine = null; }
+  if(measureShape){ measureShape.remove(); measureShape = null; }
+  MEASURE_DIV.textContent = '';
+}
+function addPoint(latlng){
+  measurePoints.push([latlng.lat, latlng.lng]);
+  if(measureLine) measureLine.setLatLngs(measurePoints);
+  else measureLine = L.polyline(measurePoints, {color:'#dc2626', weight:3}).addTo(map);
+  if(measurePoints.length>=3){
+    var ring = measurePoints.concat([measurePoints[0]]);
+    if(measureShape) measureShape.setLatLngs(ring);
+    else measureShape = L.polygon([ring], {color:'#dc2626', weight:2, fillOpacity:0.15}).addTo(map);
+  }
+  var total = 0;
+  for(var i=1;i<measurePoints.length;i++) total += distM(measurePoints[i-1], measurePoints[i]);
+  var txt = '📏 Tổng: '+fmtM(total);
+  if(measurePoints.length>=3) txt += ' · Diện tích: '+fmtM(polyArea(measurePoints));
+  MEASURE_DIV.textContent = txt;
+}
+document.getElementById('btnMeasure').addEventListener('click', function(){
+  measuring = !measuring;
+  this.classList.toggle('active', measuring);
+  if(measuring){ map._container.style.cursor='crosshair'; setStatus('Chế độ đo: bấm thêm điểm, bấm đúp để hoàn tất.'); }
+  else { map._container.style.cursor=''; clearMeasure(); setStatus('Đã thoát chế độ đo.'); }
+});
+map.on('dblclick', function(){
+  if(!measuring) return;
+  ignoreClickUntil = Date.now()+350;
+  measuring = false;
+  document.getElementById('btnMeasure').classList.remove('active');
+  map._container.style.cursor='';
+  setStatus('Đã hoàn tất phép đo.');
+});
+map.on('zoomend', function(){ if(measuring){ measuring=false; document.getElementById('btnMeasure').classList.remove('active'); } });
+
+/* Khởi tạo */
+loadTypeName();
 </script>
 </body>
 </html>
