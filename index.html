@@ -108,7 +108,7 @@ var CAMLAM_ZOOM = 12;
 var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'});
 var sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'Tiles © Esri'});
 
-var map = L.map('map', {layers:[osm], zoomControl:true})
+var map = L.map('map', {layers:[osm], zoomControl:true, preferCanvas:true})
    .setView(CAMLAM_CENTER, CAMLAM_ZOOM);
 osm.addTo(map);
 map.doubleClickZoom.disable();
@@ -213,6 +213,7 @@ function showPopup(f, layer){
 /* ============ NẠP DỮ LIỆU THEO KHUNG NHÌN ============ */
 var activeLayer = 'qhsdd';
 var loadTimer = null;
+var currentAbort = null;
 var geojsonCache = {features:[]};
 var enabledColors = {};
 
@@ -223,8 +224,19 @@ function reloadVisible(layerName){
   loadTimer = setTimeout(function(){ loadVisible(layerName||activeLayer); }, 350);
 }
 
+function addFeaturesQhsdd(feats){
+  var filtered = feats.filter(function(f){
+    var c = colorFor(f.properties&&f.properties.Info, f.properties&&f.properties.Ma_Nhom);
+    return enabledColors[c] !== false;
+  });
+  if(filtered.length) qhsddLayer.addData({type:'FeatureCollection', features:filtered});
+}
+
 function loadVisible(layerName){
   activeLayer = layerName || activeLayer;
+  if(currentAbort) currentAbort.abort();
+  currentAbort = new AbortController();
+  var signal = currentAbort.signal;
   var target = activeLayer==='qhsdd' ? qhsddLayer : (activeLayer==='dgt' ? dgtLayer : duongLayer);
   var layerId = activeLayer==='qhsdd' ? 2 : (activeLayer==='dgt' ? 1 : 0);
   var b = map.getBounds();
@@ -237,25 +249,32 @@ function loadVisible(layerName){
     + '&resultRecordCount='+PAGE;
   var all = [];
   var offset = 0;
+  var zoom = map.getZoom();
+  var drawLimit = zoom < 11 ? 8000 : (zoom < 13 ? 20000 : 30000);
+  target.clearLayers();
+  geojsonCache.features = [];
   setStatus('Đang tải dữ liệu vùng hiển thị…');
   (function next(){
-    fetch(url+'&resultOffset='+offset)
+    fetch(url+'&resultOffset='+offset, {signal:signal})
       .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
       .then(function(j){
+        if(signal.aborted) return;
         var feats = (j.features||[]);
         all = all.concat(feats);
-        if(feats.length>=PAGE){ offset += PAGE; next(); return; }
-        if(!all.length){ setStatus('Không có dữ liệu trong vùng này.'); return; }
         if(activeLayer==='qhsdd'){
-          geojsonCache = {features:all};
-          renderQhsdd();
+          geojsonCache.features = geojsonCache.features.concat(feats);
+          addFeaturesQhsdd(feats);
         } else {
-          target.clearLayers();
-          target.addData({type:'FeatureCollection', features:all});
+          if(feats.length) target.addData({type:'FeatureCollection', features:feats});
         }
-        setStatus('Hiển thị '+ all.length.toLocaleString('vi-VN') +' ô đất.');
+        var capped = all.length >= drawLimit;
+        setStatus('Đang tải… '+ all.length.toLocaleString('vi-VN') +' ô đất.');
+        if(feats.length>=PAGE && !capped){ offset += PAGE; next(); return; }
+        currentAbort = null;
+        if(!all.length){ setStatus('Không có dữ liệu trong vùng này.'); return; }
+        setStatus((capped?'Đã thu gọn hiển thị ':'Hiển thị ') + all.length.toLocaleString('vi-VN') +' ô đất' + (capped?' (phóng to để xem chi tiết)':''));
       })
-      .catch(function(e){ setStatus('Lỗi tải dữ liệu: '+e.message); });
+      .catch(function(e){ if(signal.aborted) return; setStatus('Lỗi tải dữ liệu: '+e.message); });
   })();
 }
 
@@ -433,7 +452,6 @@ map.on('dblclick', function(){
 map.on('zoomend', function(){ if(measuring){ measuring=false; document.getElementById('btnMeasure').classList.remove('active'); } });
 
 map.on('moveend', function(){ reloadVisible(); });
-map.on('zoomend', function(){ reloadVisible(); });
 
 /* Khởi tạo */
 buildLegend();
