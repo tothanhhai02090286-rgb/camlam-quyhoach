@@ -41,11 +41,16 @@
   .results .r .s { color:#64748b; font-size:11px; }
   .legend {
     position:absolute; bottom:30px; left:10px; z-index:1000; background:rgba(255,255,255,.97);
-    border-radius:12px; padding:10px 12px; box-shadow:0 2px 8px rgba(0,0,0,.15);
-    max-height:55%; overflow:auto; font-size:12px; min-width:210px; max-width:min(80vw,320px);
+    border-radius:12px; padding:6px 10px; box-shadow:0 2px 8px rgba(0,0,0,.15);
+    font-size:12px; width:min(74vw,270px);
   }
-  .legend h3 { font-size:12px; font-weight:800; color:#1e3a8a; margin-bottom:6px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .legend-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .legend-title { font-weight:800; color:#1e3a8a; font-size:12px; cursor:pointer; white-space:nowrap; }
+  .legend-btns { display:flex; gap:5px; }
   .legend .export { background:#059669; color:#fff; border:none; border-radius:8px; padding:3px 8px; font-size:11px; font-weight:700; cursor:pointer; }
+  .legend .toggle { background:#e2e8f0; color:#0f172a; border:none; border-radius:8px; padding:3px 9px; font-size:12px; cursor:pointer; }
+  .legend-body { max-height:40vh; overflow:auto; margin-top:6px; }
+  .legend.collapsed .legend-body { display:none; }
   .legend .item { display:flex; align-items:center; gap:7px; padding:2px 0; }
   .legend .swatch { width:16px; height:12px; border-radius:3px; border:1px solid rgba(0,0,0,.25); flex:none; }
   .measureinfo { margin-top:6px; font-weight:700; color:#dc2626; min-height:14px; }
@@ -55,7 +60,7 @@
   .pp-row { display:flex; justify-content:space-between; gap:12px; padding:2px 0; }
   .pp-label { color:#64748b; }
   .pp-value { font-weight:700; color:#0f172a; text-align:right; }
-  @media (max-width:600px){ .topbar h1{font-size:13px} .legend{min-width:170px} }
+  @media (max-width:600px){ .topbar h1{font-size:13px} .legend{width:min(84vw,220px)} }
 </style>
 </head>
 <body>
@@ -87,10 +92,18 @@
 
 <div class="results" id="searchResults"></div>
 
-<div class="legend" id="legend">
-  <h3>Chú giải loại đất <button id="btnExport" class="export">⬇️ CSV</button></h3>
-  <div id="legendItems">Đang tải chú giải…</div>
-  <div class="measureinfo" id="measureInfo"></div>
+<div class="legend collapsed" id="legend">
+  <div class="legend-head">
+    <span class="legend-title" id="legendTitle">🗂️ Chú giải loại đất</span>
+    <span class="legend-btns">
+      <button id="btnExport" class="export">⬇️ CSV</button>
+      <button id="btnToggleLegend" class="toggle">▼</button>
+    </span>
+  </div>
+  <div class="legend-body">
+    <div id="legendItems">Đang tải chú giải…</div>
+    <div class="measureinfo" id="measureInfo"></div>
+  </div>
 </div>
 
 <div class="credits">Dữ liệu: <a href="https://gis.khanhhoa.gov.vn" target="_blank" rel="noopener">gis.khanhhoa.gov.vn</a> · Bản đồ nền: OSM / Esri</div>
@@ -338,6 +351,15 @@ function loadTypeName(){
     }).catch(function(){ buildLegend(); });
   })(0);
 }
+
+/* ============ THU GỌN / MỞ RỘNG CHÚ GIẢI ============ */
+var legendBox = document.getElementById('legend');
+function toggleLegend(){
+  legendBox.classList.toggle('collapsed');
+  document.getElementById('btnToggleLegend').textContent = legendBox.classList.contains('collapsed') ? '▼' : '▲';
+}
+document.getElementById('btnToggleLegend').addEventListener('click', toggleLegend);
+document.getElementById('legendTitle').addEventListener('click', toggleLegend);
 
 /* ============ CÔNG CỤ ĐO ============ */
 var measuring = false, measurePoints = [], measureLine = null, measureShape = null, ignoreClickUntil = 0;
