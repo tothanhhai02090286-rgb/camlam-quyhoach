@@ -89,6 +89,7 @@
     <button id="btnLocate" class="secondary">📍 Vị trí của tôi</button>
     <button id="btnMeasure" class="secondary">📏 Đo</button>
     <button id="btnParcels" class="secondary">🧩 Thửa đất</button>
+    <button id="btn1500" class="secondary">🗺️ 1/500 Cam Hải Tây</button>
     <button id="btnReset">⤢ Về toàn huyện</button>
   </div>
   <div class="searchrow">
@@ -189,6 +190,7 @@ function applyFade(){
   document.getElementById('fadeVal').textContent = Math.round(fadeVal*100)+'%';
   if(raster) raster.setOpacity(fadeVal);
   parcelsLayer.setStyle({opacity: fadeVal});
+  if(overlay1500) overlay1500.setOpacity(fadeVal);
 }
 document.getElementById('fadeInput').addEventListener('input', applyFade);
 
@@ -225,6 +227,30 @@ document.getElementById('btnParcels').addEventListener('click', function(){
   this.classList.toggle('active', parcelsOn);
   if(parcelsOn){ loadParcels(); } else { parcelsLayer.clearLayers(); }
 });
+
+/* ============ LỚP QUY HOẠCH CHI TIẾT 1/500 (Cam Hải Tây – Cam Hòa) ============ */
+var overlay1500 = null;
+var overlay1500On = false;
+// Biên lưới tile chính xác của ảnh đã ghép (zoom 17) — khớp 1:1
+var B1500 = [[12.090353, 109.121704], [12.119894, 109.157410]];
+var IMG1500 = 'cam-hai-tay-1-500.png';
+
+function toggle1500(){
+  overlay1500On = !overlay1500On;
+  document.getElementById('btn1500').classList.toggle('active', overlay1500On);
+  if(overlay1500On){
+    if(!overlay1500){
+      overlay1500 = L.imageOverlay(IMG1500, B1500, {opacity:fadeVal, interactive:false}).addTo(map);
+    } else {
+      overlay1500.addTo(map);
+    }
+    setStatus('Đang hiện lớp quy hoạch chi tiết 1/500 Cam Hải Tây.');
+  } else {
+    if(overlay1500) overlay1500.remove();
+    setStatus('Đã ẩn lớp 1/500.');
+  }
+}
+document.getElementById('btn1500').addEventListener('click', toggle1500);
 
 function switchLayer(v){
   currentLayer = v;
